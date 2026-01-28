@@ -1,6 +1,11 @@
 package main
 
-import "math"
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+)
 
 type Tree struct {
 	Tree            string                       `json:"tree"`
@@ -17,6 +22,21 @@ type Tree struct {
 	Sprites         map[string]map[string]Sprite `json:"sprites"`
 	ImageZoomLevels []float64                    `json:"imageZoomLevels"`
 	Points          PassivePoints                `json:"points"`
+}
+
+func (t Tree) AscendancyNodes() string {
+	var nodes []int
+	for _, node := range t.Nodes {
+		if node.AscendancyName != nil && len(node.Stats) > 0 {
+			nodes = append(nodes, node.Skill)
+		}
+	}
+	sort.Ints(nodes)
+	var parts []string
+	for _, n := range nodes {
+		parts = append(parts, fmt.Sprintf("%d", n))
+	}
+	return "[" + strings.Join(parts, ",") + "]"
 }
 
 type CompactTree struct {

@@ -433,6 +433,26 @@ func SaveCompactJson(fileName string, outFileName string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	file.Close()
+	file, err = os.Open(fileName)
+	if err != nil {
+		log.Fatal(err)
+	}
+	tree := Tree{}
+	err = json.NewDecoder(file).Decode(&tree)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, node := range tree.Nodes {
+		if node.IsMastery {
+			for _, masteryeffect := range node.MasteryEffects {
+				compactTree.Nodes[fmt.Sprint(masteryeffect.Effect)] = CompactNode{
+					Name:  node.Name,
+					Stats: masteryeffect.Stats,
+				}
+			}
+		}
+	}
 	outFile, err := os.Create(outFileName)
 	if err != nil {
 		log.Fatal(err)

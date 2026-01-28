@@ -112,7 +112,10 @@ for tag in $tags; do
                 
                 if [ -n "$data_file" ]; then
                     source_filename=$(basename "$data_file")
-                    if [[ "$source_filename" == "data.json" ]]; then
+                    if [[ "$source_filename" == "league.json" ]]; then
+                        output_file="$SAVE_DIR/$clean_tag.json"
+                        jq -c . "$data_file" > "$output_file"
+                    elif [[ "$source_filename" == "data.json" ]]; then
                         output_file="$SAVE_DIR/$clean_tag.json"
                         jq -c . "$data_file" > "$output_file"
                     elif [[ "$source_filename" == "data.txt" ]]; then

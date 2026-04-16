@@ -39,6 +39,21 @@ func (t Tree) AscendancyNodes() string {
 	return "[" + strings.Join(parts, ",") + "]"
 }
 
+func (t Tree) BloodlineNodes() string {
+	var nodes []int
+	for _, node := range t.Nodes {
+		if node.IsBloodline && len(node.Stats) > 0 {
+			nodes = append(nodes, node.Skill)
+		}
+	}
+	sort.Ints(nodes)
+	var parts []string
+	for _, n := range nodes {
+		parts = append(parts, fmt.Sprintf("%d", n))
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
 type CompactTree struct {
 	Groups map[string]CompactGroup `json:"groups"`
 	Nodes  map[string]CompactNode  `json:"nodes"`

@@ -513,8 +513,8 @@ func DrawTree(fileName string, out string) {
 		node := drawer.Tree.Nodes[nodeid]
 		drawer.DrawNode(node)
 	}
-	// fmt.Printf("Ascendancy nodes: %s\n", drawer.Tree.AscendancyNodes())
-	// fmt.Printf("Bloodline nodes: %s\n", drawer.Tree.BloodlineNodes())
+	fmt.Printf("Ascendancy nodes: %s\n", drawer.Tree.AscendancyNodes())
+	fmt.Printf("Bloodline nodes: %s\n", drawer.Tree.BloodlineNodes())
 
 	drawer.s.Gend()
 	drawer.s.End()

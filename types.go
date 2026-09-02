@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -192,10 +193,32 @@ type Sprite struct {
 }
 
 type SpriteCoords struct {
-	X int `json:"x"`
-	Y int `json:"y"`
-	W int `json:"w"`
-	H int `json:"h"`
+	X FlexInt `json:"x"`
+	Y FlexInt `json:"y"`
+	W FlexInt `json:"w"`
+	H FlexInt `json:"h"`
+}
+
+// FlexInt decodes either a plain integer or an array of integers,
+// taking the first element in the array case. Some sprites (e.g.
+// animated tattoo overlays) encode multiple animation frames as
+// arrays instead of a single value.
+type FlexInt int
+
+func (f *FlexInt) UnmarshalJSON(data []byte) error {
+	var i int
+	if err := json.Unmarshal(data, &i); err == nil {
+		*f = FlexInt(i)
+		return nil
+	}
+	var arr []int
+	if err := json.Unmarshal(data, &arr); err != nil {
+		return err
+	}
+	if len(arr) > 0 {
+		*f = FlexInt(arr[0])
+	}
+	return nil
 }
 
 type PassivePoints struct {

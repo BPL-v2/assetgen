@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 )
@@ -23,14 +24,35 @@ const (
 	Removed  Kind = "removed"  // in output, no longer generated
 )
 
-// Diff lists the changes needed to make dst identical to src. A missing dst counts as empty.
-func Diff(src, dst string) ([]Change, error) {
+// Diff lists the changes needed to make dst identical to src within the given slash-separated
+// scopes (subdirectories of both). No scopes means the whole directory. Files outside the scopes are
+// ignored, and a missing directory counts as empty. Change paths are relative to src/dst, not to a scope.
+func Diff(src, dst string, scopes ...string) ([]Change, error) {
+	if len(scopes) == 0 {
+		scopes = []string{""}
+	}
+	var changes []Change
+	for _, scope := range scopes {
+		c, err := diffDir(filepath.Join(src, filepath.FromSlash(scope)), filepath.Join(dst, filepath.FromSlash(scope)))
+		if err != nil {
+			return nil, err
+		}
+		for i := range c {
+			c[i].Path = path.Join(scope, c[i].Path)
+		}
+		changes = append(changes, c...)
+	}
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
+	return changes, nil
+}
+
+func diffDir(src, dst string) ([]Change, error) {
 	srcFiles, err := listFiles(src)
 	if err != nil {
 		return nil, err
 	}
 	dstFiles, err := listFiles(dst)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
 		return nil, err
 	}
 
@@ -53,14 +75,13 @@ func Diff(src, dst string) ([]Change, error) {
 			changes = append(changes, Change{rel, Removed})
 		}
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
 	return changes, nil
 }
 
-// Apply makes dst identical to src and returns what it changed. Unchanged files are not rewritten,
-// so their timestamps stay put.
-func Apply(src, dst string) ([]Change, error) {
-	changes, err := Diff(src, dst)
+// Apply makes dst identical to src within the scopes (see Diff) and returns what it changed.
+// Unchanged files are not rewritten, so their timestamps stay put.
+func Apply(src, dst string, scopes ...string) ([]Change, error) {
+	changes, err := Diff(src, dst, scopes...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,14 +111,16 @@ func Apply(src, dst string) ([]Change, error) {
 
 func listFiles(root string) (map[string]bool, error) {
 	files := map[string]bool{}
-	if _, err := os.Stat(root); err != nil {
-		return files, err
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		return files, nil
+	} else if err != nil {
+		return nil, err
 	}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		rel, err := filepath.Rel(root, path)
+		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
 		}

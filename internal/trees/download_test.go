@@ -34,3 +34,19 @@ func TestVersionLess(t *testing.T) {
 		}
 	}
 }
+
+func TestAlreadyDownloadedTracksRef(t *testing.T) {
+	dir := t.TempDir()
+	if alreadyDownloaded(dir, "3.27", "aaa") {
+		t.Fatal("empty cache reported as downloaded")
+	}
+	if err := recordSHA(downloadJob{dir: dir, cleanTag: "3.27", sha: "aaa"}); err != nil {
+		t.Fatal(err)
+	}
+	if !alreadyDownloaded(dir, "3.27", "aaa") {
+		t.Fatal("recorded ref not recognised")
+	}
+	if alreadyDownloaded(dir, "3.27", "bbb") {
+		t.Fatal("moved tag should be downloaded again")
+	}
+}

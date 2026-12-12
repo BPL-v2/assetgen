@@ -95,7 +95,7 @@ func defaultCacheDir() string {
 
 func runTarget(t target.Target, args []string) error {
 	fs := flag.NewFlagSet(t.Name, flag.ExitOnError)
-	out := fs.String("out", "", "output directory (required); files in it that are no longer generated are deleted")
+	out := fs.String("out", "", "output directory (required); stale files in the target's owned subdirectories are deleted")
 	c := addCommon(fs)
 	fs.Parse(args)
 	if *out == "" || fs.NArg() > 0 {
@@ -156,15 +156,15 @@ func generate(t target.Target, env target.Env, out string, apply bool) ([]mirror
 	}
 	defer os.RemoveAll(tmp)
 
-	fmt.Fprintf(env.Log, "== %s -> %s\n", t.Name, out)
+	fmt.Fprintf(env.Log, "== %s -> %s (owns %s)\n", t.Name, out, strings.Join(t.Scopes(), ", "))
 	if err := t.Generate(env, tmp); err != nil {
 		return nil, err
 	}
 	var changes []mirror.Change
 	if apply {
-		changes, err = mirror.Apply(tmp, out)
+		changes, err = mirror.Apply(tmp, out, t.Scopes()...)
 	} else {
-		changes, err = mirror.Diff(tmp, out)
+		changes, err = mirror.Diff(tmp, out, t.Scopes()...)
 	}
 	if err != nil {
 		return nil, err

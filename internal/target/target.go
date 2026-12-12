@@ -19,13 +19,25 @@ type Env struct {
 	Log     io.Writer
 }
 
-// Target generates a set of files into an empty directory. The caller then mirrors that directory
-// into the target's configured output, so a target owns its output directory completely: files
-// there that the target no longer produces are deleted by sync.
+// Target generates a set of files into an empty directory. The caller then mirrors the target's
+// owned paths of that directory into the configured output. A target owns those paths completely:
+// files there that it no longer produces are deleted by sync. The rest of the output directory is
+// never touched, so several targets can share one (e.g. public/assets).
 type Target struct {
 	Name        string
 	Description string
-	Generate    func(env Env, dir string) error
+	// Owns lists the slash-separated subdirectories of the output that the target writes.
+	// Empty means the whole output directory.
+	Owns     []string
+	Generate func(env Env, dir string) error
+}
+
+// Scopes returns the owned subdirectories, or [""] for the whole output directory.
+func (t Target) Scopes() []string {
+	if len(t.Owns) == 0 {
+		return []string{""}
+	}
+	return t.Owns
 }
 
 var registry = map[string]Target{}
@@ -52,6 +64,7 @@ func init() {
 	register(Target{
 		Name:        "trees",
 		Description: "passive/atlas tree SVGs and compact JSON (PoE1 + PoE2) from GGG's tree exports",
+		Owns:        trees.OwnedPaths,
 		Generate: func(env Env, dir string) error {
 			return trees.Generate(trees.Options{
 				CacheDir: env.CacheDir + "/trees",

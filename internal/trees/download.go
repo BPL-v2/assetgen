@@ -36,6 +36,7 @@ type downloadJob struct {
 	repo     treeRepo
 	dir      string // absolute save dir: cacheDir/repo.SaveDir
 	tag      string
+	sha      string
 	cleanTag string
 }
 
@@ -54,15 +55,15 @@ func DownloadAllTrees(cacheDir string, workers int, logw io.Writer) error {
 		}
 		seen := make(map[string]bool)
 		for _, tag := range tags {
-			cleanTag, ok := cleanTagName(tag, repo.AllTags)
+			cleanTag, ok := cleanTagName(tag.Name, repo.AllTags)
 			if !ok || seen[cleanTag] {
 				continue
 			}
 			seen[cleanTag] = true
-			if alreadyDownloaded(dir, cleanTag) {
+			if alreadyDownloaded(dir, cleanTag, tag.SHA) {
 				continue
 			}
-			jobs = append(jobs, downloadJob{repo: repo, dir: dir, tag: tag, cleanTag: cleanTag})
+			jobs = append(jobs, downloadJob{repo: repo, dir: dir, tag: tag.Name, sha: tag.SHA, cleanTag: cleanTag})
 		}
 	}
 
@@ -117,18 +118,24 @@ func cleanTagName(tag string, allTags bool) (string, bool) {
 	return strings.TrimSuffix(clean, ".0"), true
 }
 
-func alreadyDownloaded(dir, cleanTag string) bool {
-	for _, ext := range []string{".json", ".txt", ".data"} {
-		if _, err := os.Stat(filepath.Join(dir, cleanTag+ext)); err == nil {
-			return true
-		}
-	}
-	return false
+// alreadyDownloaded reports whether the cached download of cleanTag was made from the tag's current
+// ref. The ref is recorded in <cleanTag>.sha, so a tag that upstream moves gets downloaded again, and
+// caches from before refs were recorded are refreshed once.
+func alreadyDownloaded(dir, cleanTag, sha string) bool {
+	recorded, err := os.ReadFile(shaFile(dir, cleanTag))
+	return err == nil && strings.TrimSpace(string(recorded)) == sha
 }
 
-// listRemoteTags lists tag names via git's smart HTTP protocol (same as `git ls-remote --tags --refs`),
+func shaFile(dir, cleanTag string) string { return filepath.Join(dir, cleanTag+".sha") }
+
+type remoteTag struct {
+	Name string
+	SHA  string // the ref's object id: the tag object for annotated tags, else the commit
+}
+
+// listRemoteTags lists tags via git's smart HTTP protocol (same as `git ls-remote --tags --refs`),
 // sorted by version.
-func listRemoteTags(githubRepo string) ([]string, error) {
+func listRemoteTags(githubRepo string) ([]remoteTag, error) {
 	url := fmt.Sprintf("https://github.com/%s.git/info/refs?service=git-upload-pack", githubRepo)
 	resp, err := httpClient.Get(url)
 	if err != nil {
@@ -139,7 +146,7 @@ func listRemoteTags(githubRepo string) ([]string, error) {
 		return nil, fmt.Errorf("unexpected status %s", resp.Status)
 	}
 
-	var tags []string
+	var tags []remoteTag
 	r := bufio.NewReader(resp.Body)
 	for {
 		var lenHex [4]byte
@@ -164,13 +171,13 @@ func listRemoteTags(githubRepo string) ([]string, error) {
 		if i := strings.IndexByte(s, 0); i >= 0 { // capabilities after NUL
 			s = s[:i]
 		}
-		_, ref, ok := strings.Cut(s, " ")
+		sha, ref, ok := strings.Cut(s, " ")
 		if !ok || !strings.HasPrefix(ref, "refs/tags/") || strings.HasSuffix(ref, "^{}") {
 			continue
 		}
-		tags = append(tags, strings.TrimPrefix(ref, "refs/tags/"))
+		tags = append(tags, remoteTag{Name: strings.TrimPrefix(ref, "refs/tags/"), SHA: sha})
 	}
-	sort.SliceStable(tags, func(i, j int) bool { return versionLess(tags[i], tags[j]) })
+	sort.SliceStable(tags, func(i, j int) bool { return versionLess(tags[i].Name, tags[j].Name) })
 	return tags, nil
 }
 
@@ -260,9 +267,18 @@ func downloadTag(job downloadJob) (string, error) {
 			ext = ".txt"
 		}
 		out := filepath.Join(job.dir, job.cleanTag+ext)
-		return out, writeFileAtomic(out, data)
+		if err := writeFileAtomic(out, data); err != nil {
+			return "", err
+		}
+		return out, recordSHA(job)
 	}
-	return "", nil
+	// Record tags without a data file too, so they aren't fetched again on every run.
+	return "", recordSHA(job)
+}
+
+// recordSHA marks job's download as complete. It is written last, so an interrupted download is retried.
+func recordSHA(job downloadJob) error {
+	return writeFileAtomic(shaFile(job.dir, job.cleanTag), []byte(job.sha+"\n"))
 }
 
 func readZipFile(f *zip.File) ([]byte, error) {

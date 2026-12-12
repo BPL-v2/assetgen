@@ -19,7 +19,8 @@ import (
 type Options struct {
 	// CacheDir holds the raw downloaded tree exports. They are kept between runs so only new tags are fetched.
 	CacheDir string
-	// OutDir receives svg/<kind>/<version>.svg and json/<kind>/<version>.json.
+	// OutDir receives <game>/trees/svg/<kind>/<version>.svg and <game>/trees/json/<kind>/<version>.json,
+	// e.g. poe1/trees/svg/atlas/3.25.svg.
 	OutDir string
 	// Download fetches new tree versions before generating. Disable to work offline from the cache.
 	Download bool
@@ -43,25 +44,25 @@ func Generate(opts Options) error {
 
 	for _, t := range treeOutputs {
 		srcDir := filepath.Join(opts.CacheDir, t.srcDir)
-		svgDir := filepath.Join(opts.OutDir, "svg", t.kind)
-		jsonDir := filepath.Join(opts.OutDir, "json", t.kind)
+		svgDir := filepath.Join(opts.OutDir, t.game, "trees", "svg", t.kind)
+		jsonDir := filepath.Join(opts.OutDir, t.game, "trees", "json", t.kind)
 		for _, dir := range []string{svgDir, jsonDir} {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return err
 			}
 		}
 		entries, err := os.ReadDir(srcDir)
-		if os.IsNotExist(err) {
-			fmt.Fprintf(logw, "no cached trees in %s, skipping\n", srcDir)
-			continue
-		} else if err != nil {
+		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		// An empty source would make sync delete every committed tree of this kind, so refuse instead.
+		rendered := 0
 		for _, file := range entries {
 			name := file.Name()
 			if !strings.HasSuffix(name, ".json") {
 				continue
 			}
+			rendered++
 			fmt.Fprintf(logw, "rendering %s/%s\n", t.kind, name)
 			src := filepath.Join(srcDir, name)
 			if err := DrawTree(src, filepath.Join(svgDir, strings.TrimSuffix(name, ".json")+".svg"), logw); err != nil {
@@ -71,16 +72,22 @@ func Generate(opts Options) error {
 				return fmt.Errorf("%s: %w", src, err)
 			}
 		}
+		if rendered == 0 {
+			return fmt.Errorf("no cached %s %s trees in %s (run without --offline to download them)", t.game, t.kind, srcDir)
+		}
 	}
 	return nil
 }
 
-// treeOutputs maps a cache subdirectory (see treeRepos) to the output kind used in OutDir.
-var treeOutputs = []struct{ srcDir, kind string }{
-	{"atlastree", "atlas"},
-	{"skilltree", "passives"},
-	{"poe2skilltree", "poe2passives"},
+// treeOutputs maps a cache subdirectory (see treeRepos) to the game and kind used in OutDir.
+var treeOutputs = []struct{ srcDir, game, kind string }{
+	{"atlastree", "poe1", "atlas"},
+	{"skilltree", "poe1", "passives"},
+	{"poe2skilltree", "poe2", "passives"},
 }
+
+// OwnedPaths are the subdirectories of OutDir that Generate writes. Everything else in OutDir is left alone.
+var OwnedPaths = []string{"poe1/trees", "poe2/trees"}
 
 type TreeDrawer struct {
 	s    *svg.SVG

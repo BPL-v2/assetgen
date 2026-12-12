@@ -16,15 +16,19 @@ const DefaultFile = "assets.yaml"
 
 // Manifest lists the targets a repo consumes and where their output goes.
 //
+//	version: v0.2.0
 //	targets:
 //	  trees:
-//	    out: public/assets/trees
+//	    out: public/assets
 type Manifest struct {
+	// Version pins the assetgen release (image tag) the repo's sync workflow and script use.
+	// assetgen itself does not read it.
+	Version string                  `yaml:"version"`
 	Targets map[string]TargetConfig `yaml:"targets"`
 }
 
 type TargetConfig struct {
-	// Out is the output directory, relative to the manifest. The target owns it completely.
+	// Out is the output directory, relative to the manifest. The target only writes its owned subdirectories.
 	Out string `yaml:"out"`
 }
 

@@ -19,12 +19,15 @@ func load(t *testing.T, content string) (*Manifest, string, error) {
 }
 
 func TestLoadResolvesOutRelativeToManifest(t *testing.T) {
-	m, dir, err := load(t, "targets:\n  trees:\n    out: public/assets/trees\n")
+	m, dir, err := load(t, "version: v1.2.3\ntargets:\n  trees:\n    out: public/assets\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := m.Targets["trees"].Out, filepath.Join(dir, "public/assets/trees"); got != want {
+	if got, want := m.Targets["trees"].Out, filepath.Join(dir, "public/assets"); got != want {
 		t.Fatalf("Out = %q, want %q", got, want)
+	}
+	if m.Version != "v1.2.3" {
+		t.Fatalf("Version = %q", m.Version)
 	}
 }
 

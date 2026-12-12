@@ -7,8 +7,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/BPL-v2/assetgen/internal/fetch"
+	"github.com/BPL-v2/assetgen/internal/items"
 	"github.com/BPL-v2/assetgen/internal/poeclient"
 	"github.com/BPL-v2/assetgen/internal/trees"
+	"github.com/BPL-v2/assetgen/internal/uniquedata"
 )
 
 // Env is shared by all targets of a run.
@@ -20,6 +23,9 @@ type Env struct {
 	// Workers bounds parallel downloads.
 	Workers int
 	Log     io.Writer
+	// Current is the target's output directory as it is now (read-only; may not exist). Targets may
+	// reuse files from it that they would otherwise download unchanged.
+	Current string
 }
 
 // Target generates a set of files into an empty directory. The caller then mirrors the target's
@@ -127,4 +133,45 @@ func init() {
 			})
 		},
 	})
+
+	register(Target{
+		Name:        "items",
+		Description: "item icons (uniques, basetypes, recoloured gems, stacked flasks) and basetypes.json from RePoE",
+		Owns:        items.IconOwnedPaths,
+		Generate: func(env Env, dir string, _ map[string]string) error {
+			return items.GenerateIcons(dir, items.Options{
+				Fetch:   env.http(),
+				Workers: env.Workers,
+				Log:     env.Log,
+				Current: env.Current,
+			})
+		},
+	})
+	register(Target{
+		Name:        "gems",
+		Description: "gems.ts: colour, support and transfigured flags of every gem (PoE1 + PoE2) from RePoE",
+		Owns:        []string{items.GemsFile},
+		Generate: func(env Env, dir string, _ map[string]string) error {
+			return items.GenerateGems(dir, items.Options{Fetch: env.http(), Log: env.Log})
+		},
+	})
+	register(Target{
+		Name:        "unique-data",
+		Description: "PoE1 unique metadata: droppable uniques and tiers (poewiki), Foulborn mods (Path of Building)",
+		Owns:        uniquedata.OwnedPaths,
+		Generate: func(env Env, dir string, _ map[string]string) error {
+			return uniquedata.Generate(dir, uniquedata.Options{Fetch: env.http(), Log: env.Log})
+		},
+	})
+	register(Target{
+		Name:        "alt-ascendancies",
+		Description: "alt-ascendancies.ts: bloodline names from the current PoE1 passive tree",
+		Owns:        []string{uniquedata.AscendanciesFile},
+		Generate: func(env Env, dir string, _ map[string]string) error {
+			return uniquedata.GenerateAltAscendancies(dir, env.http())
+		},
+	})
 }
+
+// http returns the shared download cache for targets that fetch plain URLs.
+func (e Env) http() *fetch.Client { return fetch.New(e.CacheDir+"/http", e.Offline) }

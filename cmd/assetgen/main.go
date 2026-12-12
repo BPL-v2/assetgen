@@ -51,7 +51,7 @@ func run(args []string) error {
 	switch cmd {
 	case "list":
 		for _, t := range target.All() {
-			fmt.Printf("%-14s %s\n", t.Name, t.Description)
+			fmt.Printf("%-17s %s\n", t.Name, t.Description)
 		}
 		return nil
 	case "sync", "check":
@@ -66,9 +66,10 @@ func run(args []string) error {
 }
 
 type commonFlags struct {
-	cache   string
-	offline bool
-	workers int
+	cache        string
+	offline      bool
+	workers      int
+	allowDeletes bool
 }
 
 func addCommon(fs *flag.FlagSet) *commonFlags {
@@ -76,6 +77,7 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.cache, "cache", defaultCacheDir(), "directory for downloaded upstream data (env ASSETGEN_CACHE)")
 	fs.BoolVar(&c.offline, "offline", false, "do not download anything; generate from the cache only")
 	fs.IntVar(&c.workers, "workers", 8, "parallel downloads")
+	fs.BoolVar(&c.allowDeletes, "allow-deletes", false, "let sync delete more than 10% of a target's files")
 	return c
 }
 
@@ -101,7 +103,7 @@ func runTarget(t target.Target, args []string) error {
 	for _, o := range t.Options {
 		optFlags[o.Name] = fs.String(o.Name, o.Default, o.Usage)
 	}
-	fs.Parse(args)
+	parseInterleaved(fs, args)
 	if *out == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return errors.New("--out is required")
@@ -110,7 +112,7 @@ func runTarget(t target.Target, args []string) error {
 	for name, v := range optFlags {
 		set[name] = *v
 	}
-	_, err := generate(t, c.env(), *out, set, true)
+	_, err := generate(t, c.env(), *out, set, true, c.allowDeletes)
 	return err
 }
 
@@ -118,7 +120,7 @@ func runManifest(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	config := fs.String("config", manifest.DefaultFile, "manifest file")
 	c := addCommon(fs)
-	fs.Parse(args)
+	parseInterleaved(fs, args)
 
 	m, err := manifest.Load(*config)
 	if err != nil {
@@ -140,7 +142,7 @@ func runManifest(cmd string, args []string) error {
 		if !ok {
 			return fmt.Errorf("%s lists unknown target %q (this assetgen knows: %s)", *config, name, knownTargets())
 		}
-		changes, err := generate(t, c.env(), cfg.Out, cfg.Options, apply)
+		changes, err := generate(t, c.env(), cfg.Out, cfg.Options, apply, c.allowDeletes)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -157,7 +159,7 @@ func runManifest(cmd string, args []string) error {
 
 // generate runs t into a temp dir, then mirrors it into out (apply) or only compares. It prints a
 // summary and returns the changes.
-func generate(t target.Target, env target.Env, out string, set map[string]string, apply bool) ([]mirror.Change, error) {
+func generate(t target.Target, env target.Env, out string, set map[string]string, apply, allowDeletes bool) ([]mirror.Change, error) {
 	opts, err := t.ResolveOptions(set)
 	if err != nil {
 		return nil, err
@@ -169,10 +171,16 @@ func generate(t target.Target, env target.Env, out string, set map[string]string
 	defer os.RemoveAll(tmp)
 
 	fmt.Fprintf(env.Log, "== %s -> %s (owns %s)\n", t.Name, out, strings.Join(t.Scopes(), ", "))
+	env.Current = out
 	if err := t.Generate(env, tmp, opts); err != nil {
 		return nil, err
 	}
 	var changes []mirror.Change
+	if apply && !allowDeletes {
+		if err := checkDeletes(tmp, out, t.Scopes()); err != nil {
+			return nil, err
+		}
+	}
 	if apply {
 		changes, err = mirror.Apply(tmp, out, t.Scopes()...)
 	} else {
@@ -211,4 +219,47 @@ func knownTargets() string {
 		names = append(names, t.Name)
 	}
 	return strings.Join(names, ", ")
+}
+
+// parseInterleaved parses flags anywhere among the positional arguments ("sync trees --offline"),
+// which the flag package alone stops at. fs.Args() then returns just the positionals.
+func parseInterleaved(fs *flag.FlagSet, args []string) {
+	var positional []string
+	for {
+		fs.Parse(args) // ExitOnError
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		if args[0] == "--" {
+			positional = append(positional, args[1:]...)
+			break
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+	fs.Parse(append([]string{"--"}, positional...))
+}
+
+// checkDeletes refuses a sync that would delete a large share of a target's files. That is almost
+// always an upstream outage or format change rather than real removals.
+func checkDeletes(generated, out string, scopes []string) error {
+	changes, err := mirror.Diff(generated, out, scopes...)
+	if err != nil {
+		return err
+	}
+	removed := 0
+	for _, c := range changes {
+		if c.Kind == mirror.Removed {
+			removed++
+		}
+	}
+	existing, err := mirror.Count(out, scopes...)
+	if err != nil {
+		return err
+	}
+	if removed > 20 && removed*10 > existing {
+		return fmt.Errorf("would delete %d of %d files; pass --allow-deletes if that is intended", removed, existing)
+	}
+	return nil
 }

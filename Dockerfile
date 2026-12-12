@@ -5,7 +5,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /assetgen ./cmd/assetgen
+# nodynamic: always use the bundled libwebp, never a system one, so output is reproducible.
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags nodynamic -trimpath -ldflags "-s -w" -o /assetgen ./cmd/assetgen
 
 # static + CA certificates + /tmp; nothing else.
 FROM gcr.io/distroless/static-debian12

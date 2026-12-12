@@ -162,3 +162,19 @@ func removeEmptyParents(dir, root string) {
 		}
 	}
 }
+
+// Count returns the number of files in dst within the scopes (see Diff).
+func Count(dst string, scopes ...string) (int, error) {
+	if len(scopes) == 0 {
+		scopes = []string{""}
+	}
+	n := 0
+	for _, scope := range scopes {
+		files, err := listFiles(filepath.Join(dst, filepath.FromSlash(scope)))
+		if err != nil {
+			return 0, err
+		}
+		n += len(files)
+	}
+	return n, nil
+}

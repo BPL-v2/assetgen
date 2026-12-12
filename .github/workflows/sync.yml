@@ -1,0 +1,92 @@
+# Reusable workflow: regenerate the assets listed in the caller's assets.yaml and open (or update)
+# a pull request when anything changed.
+#
+# Caller:
+#   jobs:
+#     sync:
+#       uses: BPL-v2/assetgen/.github/workflows/sync.yml@v0.1.0
+#       with:
+#         version: v0.1.0
+#       permissions:
+#         contents: write
+#         pull-requests: write
+name: Sync generated assets
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: assetgen version to install (git tag, branch or commit)
+        type: string
+        default: main
+      config:
+        description: manifest path
+        type: string
+        default: assets.yaml
+      targets:
+        description: space-separated subset of the manifest's targets (default all)
+        type: string
+        default: ""
+      branch:
+        description: branch the pull request is opened from
+        type: string
+        default: assetgen/sync
+    secrets:
+      token:
+        description: >
+          Token for opening the PR. Optional; defaults to GITHUB_TOKEN, but PRs opened with
+          GITHUB_TOKEN do not trigger the caller's own CI workflows.
+        required: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install assetgen
+        env:
+          VERSION: ${{ inputs.version }}
+        run: go install "github.com/BPL-v2/assetgen/cmd/assetgen@${VERSION}"
+
+      # Raw upstream downloads (e.g. every tree export) are cached so a run only fetches what is new.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/assetgen
+          key: assetgen-${{ github.run_id }}
+          restore-keys: assetgen-
+
+      - name: Generate
+        env:
+          CONFIG: ${{ inputs.config }}
+          TARGETS: ${{ inputs.targets }}
+        # TARGETS is intentionally unquoted so it splits into separate arguments.
+        run: assetgen sync --config "$CONFIG" $TARGETS | tee "$RUNNER_TEMP/summary.txt"
+
+      - name: Build PR body
+        run: |
+          {
+            echo "Automated update from \`assetgen sync\` (assetgen ${{ inputs.version }})."
+            echo
+            echo '```'
+            head -c 60000 "$RUNNER_TEMP/summary.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.token || github.token }}
+          branch: ${{ inputs.branch }}
+          delete-branch: true
+          commit-message: "chore: update generated assets"
+          title: "chore: update generated assets"
+          body-path: ${{ runner.temp }}/body.md
+          labels: generated

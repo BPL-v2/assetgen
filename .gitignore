@@ -1,4 +1,2 @@
-tmp/*
-skilltree/*
-atlastree/*
-poe2skilltree/*
+/assetgen
+.assetgen-cache/

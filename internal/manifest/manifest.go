@@ -20,6 +20,9 @@ const DefaultFile = "assets.yaml"
 //	targets:
 //	  trees:
 //	    out: public/assets
+//	  poe-client:
+//	    out: client
+//	    spec: https://example.com/openapi.json   # a target option
 type Manifest struct {
 	// Version pins the assetgen release (image tag) the repo's sync workflow and script use.
 	// assetgen itself does not read it.
@@ -28,8 +31,10 @@ type Manifest struct {
 }
 
 type TargetConfig struct {
-	// Out is the output directory, relative to the manifest. The target only writes its owned subdirectories.
+	// Out is the output directory, relative to the manifest. The target only writes its owned paths.
 	Out string `yaml:"out"`
+	// Options holds every other key: target-specific settings, validated by the target.
+	Options map[string]string `yaml:",inline"`
 }
 
 // Load reads the manifest at path and resolves every Out relative to the manifest's directory.

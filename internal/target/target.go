@@ -2,9 +2,12 @@
 package target
 
 import (
+	"fmt"
 	"io"
 	"sort"
+	"strings"
 
+	"github.com/BPL-v2/assetgen/internal/poeclient"
 	"github.com/BPL-v2/assetgen/internal/trees"
 )
 
@@ -26,10 +29,41 @@ type Env struct {
 type Target struct {
 	Name        string
 	Description string
-	// Owns lists the slash-separated subdirectories of the output that the target writes.
+	// Owns lists the slash-separated subdirectories or files of the output that the target writes.
 	// Empty means the whole output directory.
-	Owns     []string
-	Generate func(env Env, dir string) error
+	Owns []string
+	// Options are the settings a target accepts, from assets.yaml or as CLI flags.
+	Options  []Option
+	Generate func(env Env, dir string, opts map[string]string) error
+}
+
+// Option is one setting of a target. Generate always receives every option, defaults filled in.
+type Option struct {
+	Name    string
+	Default string
+	Usage   string
+}
+
+// ResolveOptions validates set against the target's options and fills in defaults.
+func (t Target) ResolveOptions(set map[string]string) (map[string]string, error) {
+	out := make(map[string]string, len(t.Options))
+	for _, o := range t.Options {
+		out[o.Name] = o.Default
+	}
+	for k, v := range set {
+		if _, ok := out[k]; !ok {
+			var names []string
+			for _, o := range t.Options {
+				names = append(names, o.Name)
+			}
+			if len(names) == 0 {
+				return nil, fmt.Errorf("target %s takes no options, got %q", t.Name, k)
+			}
+			return nil, fmt.Errorf("target %s has no option %q (options: %s)", t.Name, k, strings.Join(names, ", "))
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
 // Scopes returns the owned subdirectories, or [""] for the whole output directory.
@@ -65,12 +99,30 @@ func init() {
 		Name:        "trees",
 		Description: "passive/atlas tree SVGs and compact JSON (PoE1 + PoE2) from GGG's tree exports",
 		Owns:        trees.OwnedPaths,
-		Generate: func(env Env, dir string) error {
+		Generate: func(env Env, dir string, _ map[string]string) error {
 			return trees.Generate(trees.Options{
 				CacheDir: env.CacheDir + "/trees",
 				OutDir:   dir,
 				Download: !env.Offline,
 				Workers:  env.Workers,
+				Log:      env.Log,
+			})
+		},
+	})
+	register(Target{
+		Name:        "poe-client",
+		Description: "Go models for GGG's PoE API from the poe-openapi spec (oapi-codegen)",
+		Owns:        []string{poeclient.File},
+		Options: []Option{
+			{Name: "spec", Default: poeclient.DefaultSpec, Usage: "OpenAPI spec URL or file"},
+			{Name: "package", Default: "client", Usage: "Go package name"},
+		},
+		Generate: func(env Env, dir string, opts map[string]string) error {
+			return poeclient.Generate(dir, poeclient.Options{
+				Spec:     opts["spec"],
+				Package:  opts["package"],
+				CacheDir: env.CacheDir + "/poe-client",
+				Offline:  env.Offline,
 				Log:      env.Log,
 			})
 		},

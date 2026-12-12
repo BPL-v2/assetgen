@@ -95,14 +95,22 @@ func defaultCacheDir() string {
 
 func runTarget(t target.Target, args []string) error {
 	fs := flag.NewFlagSet(t.Name, flag.ExitOnError)
-	out := fs.String("out", "", "output directory (required); stale files in the target's owned subdirectories are deleted")
+	out := fs.String("out", "", "output directory (required); stale files in the target's owned paths are deleted")
 	c := addCommon(fs)
+	optFlags := map[string]*string{}
+	for _, o := range t.Options {
+		optFlags[o.Name] = fs.String(o.Name, o.Default, o.Usage)
+	}
 	fs.Parse(args)
 	if *out == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return errors.New("--out is required")
 	}
-	_, err := generate(t, c.env(), *out, true)
+	set := map[string]string{}
+	for name, v := range optFlags {
+		set[name] = *v
+	}
+	_, err := generate(t, c.env(), *out, set, true)
 	return err
 }
 
@@ -132,7 +140,7 @@ func runManifest(cmd string, args []string) error {
 		if !ok {
 			return fmt.Errorf("%s lists unknown target %q (this assetgen knows: %s)", *config, name, knownTargets())
 		}
-		changes, err := generate(t, c.env(), cfg.Out, apply)
+		changes, err := generate(t, c.env(), cfg.Out, cfg.Options, apply)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -149,7 +157,11 @@ func runManifest(cmd string, args []string) error {
 
 // generate runs t into a temp dir, then mirrors it into out (apply) or only compares. It prints a
 // summary and returns the changes.
-func generate(t target.Target, env target.Env, out string, apply bool) ([]mirror.Change, error) {
+func generate(t target.Target, env target.Env, out string, set map[string]string, apply bool) ([]mirror.Change, error) {
+	opts, err := t.ResolveOptions(set)
+	if err != nil {
+		return nil, err
+	}
 	tmp, err := os.MkdirTemp("", "assetgen-"+t.Name+"-")
 	if err != nil {
 		return nil, err
@@ -157,7 +169,7 @@ func generate(t target.Target, env target.Env, out string, apply bool) ([]mirror
 	defer os.RemoveAll(tmp)
 
 	fmt.Fprintf(env.Log, "== %s -> %s (owns %s)\n", t.Name, out, strings.Join(t.Scopes(), ", "))
-	if err := t.Generate(env, tmp); err != nil {
+	if err := t.Generate(env, tmp, opts); err != nil {
 		return nil, err
 	}
 	var changes []mirror.Change

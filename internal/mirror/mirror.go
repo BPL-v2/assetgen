@@ -25,7 +25,7 @@ const (
 )
 
 // Diff lists the changes needed to make dst identical to src within the given slash-separated
-// scopes (subdirectories of both). No scopes means the whole directory. Files outside the scopes are
+// scopes (subdirectories or files of both). No scopes means the whole directory. Files outside the scopes are
 // ignored, and a missing directory counts as empty. Change paths are relative to src/dst, not to a scope.
 func Diff(src, dst string, scopes ...string) ([]Change, error) {
 	if len(scopes) == 0 {

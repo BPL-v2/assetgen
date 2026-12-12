@@ -91,3 +91,23 @@ func TestScopesLeaveOtherFilesAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestFileScope(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	write(t, src, map[string]string{"generated-types.go": "new"})
+	write(t, dst, map[string]string{"generated-types.go": "old", "client.go": "hand-written"})
+
+	got, err := Apply(src, dst, "generated-types.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Change{{"generated-types.go", Modified}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Apply = %v, want %v", got, want)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "generated-types.go")); string(b) != "new" {
+		t.Fatalf("generated file = %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "client.go")); string(b) != "hand-written" {
+		t.Fatalf("file outside the scope changed: %q", b)
+	}
+}

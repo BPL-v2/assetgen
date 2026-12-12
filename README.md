@@ -9,6 +9,14 @@ so builds keep using committed files and stay deterministic.
 | Target  | Owns (under `out`) | Files | Upstream |
 |---------|--------------------|-------|----------|
 | `trees` | `poe1/trees`, `poe2/trees` | `<game>/trees/{svg,json}/{atlas,passives}/<version>.{svg,json}` | GGG's `atlastree-export`, `skilltree-export` and `poe2-skilltree-export` tags |
+| `poe-client` | `generated-types.go` | Go models, with `binding:"required"` on required fields | [poe-openapi](https://github.com/Liberatorist/poe-openapi) spec, via oapi-codegen |
+
+Targets can take options, set in `assets.yaml` next to `out` or as CLI flags (`assetgen <target> -h`):
+
+| Target | Option | Default |
+|--------|--------|---------|
+| `poe-client` | `spec`: spec URL or file | `https://liberatorist.github.io/poe-openapi/out/openapi-poe1.json` |
+| `poe-client` | `package`: Go package name | `client` |
 
 `assetgen list` prints the targets this build knows.
 
@@ -32,7 +40,7 @@ assetgen sync                              # every target in ./assets.yaml
 assetgen check                             # report drift, exit 1 if any
 ```
 
-A target **owns its subdirectories** of `out` (the "Owns" column). `sync` deletes files there that the
+A target **owns its paths** under `out` (the "Owns" column: folders or single files). `sync` deletes files there that the
 target no longer produces, and never touches anything else in `out`, so several targets can share
 one output directory such as `public/assets`.
 
@@ -86,7 +94,7 @@ for amd64 and arm64. Consumers upgrade by bumping `version` in their `assets.yam
 
 1. Put the generator in `internal/<name>`. It writes its files into the directory it is given and keeps
    raw downloads under `env.CacheDir/<name>`.
-2. Register it in `internal/target/target.go`, with `Owns` set to the subdirectories it writes.
+2. Register it in `internal/target/target.go`, with `Owns` set to the paths it writes and any `Options`.
 3. Its output must be deterministic (same input, same bytes), or `check` and the sync PRs will be noisy.
 
 ## History

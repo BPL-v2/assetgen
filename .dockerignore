@@ -1,0 +1,5 @@
+.git
+.github
+/assetgen
+.assetgen-cache
+*.md

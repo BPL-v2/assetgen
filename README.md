@@ -6,23 +6,35 @@ so builds keep using committed files and stay deterministic.
 
 ## Targets
 
-| Target  | Output | Upstream |
-|---------|--------|----------|
-| `trees` | `svg/{atlas,passives,poe2passives}/<version>.svg`, `json/…/<version>.json` | GGG's `atlastree-export`, `skilltree-export` and `poe2-skilltree-export` tags |
+| Target  | Owns (under `out`) | Files | Upstream |
+|---------|--------------------|-------|----------|
+| `trees` | `poe1/trees`, `poe2/trees` | `<game>/trees/{svg,json}/{atlas,passives}/<version>.{svg,json}` | GGG's `atlastree-export`, `skilltree-export` and `poe2-skilltree-export` tags |
 
 `assetgen list` prints the targets this build knows.
 
 ## Usage
 
+In a consumer repo, run `scripts/sync-assets.sh` (or `npm run sync-assets`). It runs the Docker image
+pinned in `assets.yaml`, so you don't need Go installed. Without the script:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" -v ~/.cache/assetgen:/cache \
+  ghcr.io/bpl-v2/assetgen:v0.2.0 sync
+```
+
+Or install the binary directly:
+
 ```sh
 go install github.com/BPL-v2/assetgen/cmd/assetgen@latest
 
-assetgen trees --out public/assets/trees   # one target into a directory
+assetgen trees --out public/assets         # one target into a directory
 assetgen sync                              # every target in ./assets.yaml
 assetgen check                             # report drift, exit 1 if any
 ```
 
-A target **owns its output directory**: `sync` deletes files in it that the target no longer produces.
+A target **owns its subdirectories** of `out` (the "Owns" column). `sync` deletes files there that the
+target no longer produces, and never touches anything else in `out`, so several targets can share
+one output directory such as `public/assets`.
 
 Common flags:
 
@@ -32,12 +44,14 @@ Common flags:
 
 ## Using it in a repo
 
-`assets.yaml` at the repo root. Paths are relative to the file:
+`assets.yaml` at the repo root. `version` pins the image that the workflow and the script use.
+Paths are relative to the file:
 
 ```yaml
+version: v0.2.0
 targets:
   trees:
-    out: public/assets/trees
+    out: public/assets
 ```
 
 `.github/workflows/assets.yaml`:
@@ -50,9 +64,7 @@ on:
   workflow_dispatch:
 jobs:
   sync:
-    uses: BPL-v2/assetgen/.github/workflows/sync.yml@v0.1.0
-    with:
-      version: v0.1.0
+    uses: BPL-v2/assetgen/.github/workflows/sync.yml@main
     permissions:
       contents: write
       pull-requests: write
@@ -62,11 +74,19 @@ The repo (or org) needs **Settings → Actions → General → "Allow GitHub Act
 pull requests"** turned on. PRs opened with the default `GITHUB_TOKEN` don't trigger the repo's own CI.
 If you want CI on those PRs, pass a GitHub App or fine-grained token as `secrets: { token: ... }`.
 
+Copy [`scripts/sync-assets.sh`](scripts/sync-assets.sh) into the repo for local runs.
+`ASSETGEN_IMAGE=assetgen:local` points it at a local `docker build -t assetgen:local .`.
+
+## Releasing
+
+Push a `vX.Y.Z` tag. `release.yml` publishes `ghcr.io/bpl-v2/assetgen:vX.Y.Z`, `:vX.Y` and `:latest`
+for amd64 and arm64. Consumers upgrade by bumping `version` in their `assets.yaml`.
+
 ## Adding a target
 
 1. Put the generator in `internal/<name>`. It writes its files into the directory it is given and keeps
    raw downloads under `env.CacheDir/<name>`.
-2. Register it in `internal/target/target.go`.
+2. Register it in `internal/target/target.go`, with `Owns` set to the subdirectories it writes.
 3. Its output must be deterministic (same input, same bytes), or `check` and the sync PRs will be noisy.
 
 ## History

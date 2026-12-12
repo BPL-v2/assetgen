@@ -23,6 +23,9 @@ type Tree struct {
 	Sprites         map[string]map[string]Sprite `json:"sprites"`
 	ImageZoomLevels []float64                    `json:"imageZoomLevels"`
 	Points          PassivePoints                `json:"points"`
+	Edges           []Edge                       `json:"edges"` // PoE2 0.4 - 0.5
+
+	edgeInfo map[[2]string]Edge // PoE2: explicit straight/arc info per connection
 }
 
 func (t Tree) AscendancyNodes() string {
@@ -144,7 +147,14 @@ type Node struct {
 	ActiveIcon             *string         `json:"activeIcon,omitempty"`
 	ActiveEffectImage      *string         `json:"activeEffectImage,omitempty"`
 	MasteryEffects         []MasteryEffect `json:"masteryEffects,omitempty"`
-	ClassStartIndex        *int            `json:"classStartIndex,omitempty"`
+	ClassStartIndex        *FlexInt        `json:"classStartIndex,omitempty"`
+
+	// PoE2 only
+	X              *float64 `json:"x,omitempty"`
+	Y              *float64 `json:"y,omitempty"`
+	AscendancyId   *string  `json:"ascendancyId,omitempty"`
+	HideConnection bool     `json:"hideConnection,omitempty"`
+	Connections    []Edge   `json:"connections,omitempty"` // PoE2 1.0+
 }
 
 func (n Node) ShouldDraw() bool {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
 	"math"
@@ -19,49 +20,40 @@ func fixName(name string) string {
 }
 
 func main() {
-	// create dirs if not existing
-	err := os.MkdirAll("svg/atlas", os.ModePerm)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = os.MkdirAll("svg/passives", os.ModePerm)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = os.MkdirAll("json/atlas", os.ModePerm)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = os.MkdirAll("json/passives", os.ModePerm)
-	if err != nil {
-		log.Fatal(err)
-	}
+	download := flag.Bool("download", true, "download new tree versions before generating")
+	workers := flag.Int("workers", 8, "number of parallel downloads")
+	flag.Parse()
 
-	// loop over all json files in atlastree and generate svg files
-	entries, err := os.ReadDir("atlastree")
-	if err != nil {
-		log.Fatal(err)
-	}
-	for _, file := range entries {
-		if strings.HasSuffix(file.Name(), ".json") {
-			fmt.Printf("Generating SVG for %s\n", file.Name())
-			DrawTree("atlastree/"+file.Name(), "svg/atlas/"+fixName(file.Name()))
-			SaveCompactJson("atlastree/"+file.Name(), "json/atlas/"+file.Name())
+	if *download {
+		if err := DownloadAllTrees(*workers); err != nil {
+			log.Fatal(err)
 		}
 	}
 
-	entries, err = os.ReadDir("skilltree")
-	if err != nil {
-		log.Fatal(err)
-	}
-	for _, file := range entries {
-		if strings.HasSuffix(file.Name(), ".json") {
-			fmt.Printf("Generating SVG for %s\n", file.Name())
-			DrawTree("skilltree/"+file.Name(), "svg/passives/"+fixName(file.Name()))
-			SaveCompactJson("skilltree/"+file.Name(), "json/passives/"+file.Name())
+	for _, t := range treeOutputs {
+		for _, dir := range []string{t.svgDir, t.jsonDir} {
+			if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+				log.Fatal(err)
+			}
+		}
+		entries, err := os.ReadDir(t.srcDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, file := range entries {
+			if strings.HasSuffix(file.Name(), ".json") {
+				fmt.Printf("Generating SVG for %s/%s\n", t.srcDir, file.Name())
+				DrawTree(t.srcDir+"/"+file.Name(), t.svgDir+"/"+fixName(file.Name()))
+				SaveCompactJson(t.srcDir+"/"+file.Name(), t.jsonDir+"/"+file.Name())
+			}
 		}
 	}
+}
 
+var treeOutputs = []struct{ srcDir, svgDir, jsonDir string }{
+	{"atlastree", "svg/atlas", "json/atlas"},
+	{"skilltree", "svg/passives", "json/passives"},
+	{"poe2skilltree", "svg/poe2passives", "json/poe2passives"},
 }
 
 type TreeDrawer struct {
@@ -290,6 +282,9 @@ func MoveAscendancyTrees(Tree *Tree) {
 }
 
 func GetCoordinates(node Node, tree Tree) (int, int, error) {
+	if node.X != nil && node.Y != nil {
+		return int(*node.X), int(*node.Y), nil
+	}
 	if node.Group == 0 {
 		return 0, 0, fmt.Errorf("node has no group")
 	}
@@ -366,6 +361,31 @@ func (d *TreeDrawer) DrawConnection(node1 Node, node2 Node) {
 	if node1.AscendancyName != nil {
 		attr += fmt.Sprintf(" class=\"ascendancy\" data-extras=\"%s\"", *node1.AscendancyName)
 	}
+	if node1.X != nil { // PoE2
+		if node1.HideConnection || node2.HideConnection {
+			return
+		}
+		// e.g. Pathfinder's "Path of the X" options link to main tree nodes far away; not a drawn edge
+		if (node1.AscendancyId == nil) != (node2.AscendancyId == nil) ||
+			(node1.AscendancyId != nil && *node1.AscendancyId != *node2.AscendancyId) {
+			return
+		}
+		if edge, ok := d.Tree.EdgeInfo(node1, node2); ok {
+			if edge.IsArc() {
+				d.DrawArcAround(node1, node2, edge.OrbitX, edge.OrbitY, attr)
+			} else {
+				d.DrawLine(node1, node2, attr)
+			}
+			return
+		}
+		if node1.Group == node2.Group && node1.Orbit == node2.Orbit && node1.Orbit > 0 {
+			group := d.Tree.Groups[strconv.Itoa(node1.Group)]
+			d.DrawArcAround(node1, node2, group.X, group.Y, attr)
+		} else {
+			d.DrawLine(node1, node2, attr)
+		}
+		return
+	}
 	if node1.Group == node2.Group && node1.Orbit == node2.Orbit {
 		d.DrawArc(node1, node2, attr)
 	} else {
@@ -409,6 +429,22 @@ func (d *TreeDrawer) DrawArc(node1 Node, node2 Node, attr string) {
 	largeArc := math.Abs(angleDiff) > math.Pi
 	sweep := angleDiff > 0
 	d.s.Arc(x1, y1, radius, radius, 0, largeArc, sweep, x2, y2, attr)
+}
+
+// DrawArcAround draws the shorter arc between two nodes with absolute coordinates around (cx, cy).
+func (d *TreeDrawer) DrawArcAround(node1 Node, node2 Node, cx, cy float64, attr string) {
+	if node1.X == nil || node2.X == nil {
+		return
+	}
+	x1, y1, x2, y2 := *node1.X, *node1.Y, *node2.X, *node2.Y
+	radius := int(math.Round(math.Hypot(x1-cx, y1-cy)))
+	angleDiff := math.Atan2(y2-cy, x2-cx) - math.Atan2(y1-cy, x1-cx)
+	if angleDiff > math.Pi {
+		angleDiff -= 2 * math.Pi
+	} else if angleDiff < -math.Pi {
+		angleDiff += 2 * math.Pi
+	}
+	d.s.Arc(int(x1), int(y1), radius, radius, 0, false, angleDiff > 0, int(x2), int(y2), attr)
 }
 
 func (d *TreeDrawer) GetCoordinates(node Node) (int, int, error) {
@@ -477,7 +513,11 @@ func DrawTree(fileName string, out string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	MoveAscendancyTrees(&tree)
+	if tree.HasNodeCoordinates() {
+		PreparePoe2Tree(&tree)
+	} else {
+		MoveAscendancyTrees(&tree)
+	}
 
 	outFile, err := os.Create(out)
 	if err != nil {
